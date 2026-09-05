@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Free OS Maps GPX Download — Trail to GPX Converter</title>
+<meta name="description" content="Download GPX files from OS Maps routes for free. OS Maps normally requires a paid subscription to export GPX — this free browser tool converts any shared OS Maps route link into a standard GPX file, no account or payment needed.">
+<meta name="robots" content="index, follow">
+<link rel="canonical" href="https://not-python.github.io/osmaps-gpx/">
+
+<!-- Open Graph -->
+<meta property="og:type" content="website">
+<meta property="og:title" content="Free OS Maps GPX Download — Trail to GPX Converter">
+<meta property="og:description" content="OS Maps charges for GPX export. This tool doesn't. Paste a route link, get a free GPX file.">
+  <meta property="og:url" content="https://not-python.github.io/osmaps-gpx/">
+  <meta property="og:image" content="https://not-python.github.io/osmaps-gpx/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+
+<!-- Twitter -->
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Free OS Maps GPX Download — Trail to GPX Converter">
+<meta name="twitter:description" content="OS Maps charges for GPX export. This tool doesn't. Paste a route link, get a free GPX file.">
+<meta name="twitter:image" content="https://not-python.github.io/osmaps-gpx/og-image.png">
+
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23f3eee1'/%3E%3Cpath d='M0 60 Q25 45 50 58 T100 50' fill='none' stroke='%2338523e' stroke-width='6'/%3E%3C/svg%3E">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "Trail to GPX",
+  "description": "Free tool to download GPX files from OS Maps routes. OS Maps requires a paid subscription for official GPX export; this browser-based converter provides the same GPX file at no cost.",
+  "applicationCategory": "UtilitiesApplication",
+  "operatingSystem": "Any (runs in browser)",
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "GBP"
+  },
+  "url": "https://not-python.github.io/osmaps-gpx/"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Is OS Maps GPX export free?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No — OS Maps requires a paid OS Maps subscription to export routes as GPX files. This tool provides a free alternative: paste any shared OS Maps route link and download the GPX file directly, with no subscription or payment required."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What is a GPX file?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "GPX (GPS Exchange Format) is a standard file format for storing GPS tracks, routes and waypoints. Most GPS devices, hiking apps and mapping software — including Garmin, Komoot, OsmAnd and Strava — can import GPX files."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Where do I find an OS Maps route link?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Open the route on explore.osmaps.com and copy the page URL from your browser's address bar, or use the site's share option if viewing on the OS Maps app."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does this tool store my routes or data?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. The conversion happens in your browser session only; nothing is saved or logged by this tool."
+      }
+    }
+  ]
+}
+</script>
+
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Spectral:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
+  :root {
+    --paper: #f3eee1;
+    --paper-dim: #e9e2d0;
+    --ink: #24261f;
+    --ink-soft: #55584c;
+    --moor: #38523e;
+    --path: #8a6240;
+    --sky: #4c6b82;
+    --error: #a23b2e;
+    --rule: #cdc4ac;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'IBM Plex Sans', sans-serif;
+  }
+
+  body {
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 48px 20px 80px;
+  }
+
+  main {
+    width: 100%;
+    max-width: 620px;
+  }
+
+  header {
+    position: relative;
+    padding: 40px 4px 32px;
+    margin-bottom: 8px;
+    overflow: hidden;
+  }
+
+  header svg.contours {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0.35;
+    z-index: 0;
+  }
+
+  header .header-content {
+    position: relative;
+    z-index: 1;
+  }
+
+  h1 {
+    font-family: 'Spectral', serif;
+    font-weight: 600;
+    font-size: 2.6rem;
+    line-height: 1.05;
+    margin: 0 0 10px;
+    color: var(--ink);
+  }
+
+  header p {
+    margin: 0;
+    max-width: 46ch;
+    color: var(--ink-soft);
+    font-size: 0.98rem;
+    line-height: 1.5;
+  }
+
+  .card {
+    background: transparent;
+    border-top: 1px solid var(--rule);
+    padding: 28px 4px;
+  }
+
+  label {
+    display: block;
+    font-size: 0.85rem;
+    color: var(--ink-soft);
+    margin-bottom: 8px;
+  }
+
+  .input-row {
+    display: flex;
+    gap: 10px;
+  }
+
+  input[type="text"] {
+    flex: 1;
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-size: 0.95rem;
+    padding: 12px 14px;
+    border: 1px solid var(--rule);
+    background: var(--paper);
+    color: var(--ink);
+    border-radius: 2px;
+  }
+
+  input[type="text"]:focus {
+    outline: 2px solid var(--sky);
+    outline-offset: 1px;
+  }
+
+  button {
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-weight: 500;
+    font-size: 0.95rem;
+    padding: 12px 20px;
+    border: 1px solid var(--moor);
+    background: var(--moor);
+    color: var(--paper);
+    border-radius: 2px;
+    cursor: pointer;
+    transition: background 0.15s ease, transform 0.05s ease;
+    white-space: nowrap;
+  }
+
+  button:hover { background: #2c4032; }
+  button:active { transform: translateY(1px); }
+
+  button:disabled {
+    background: var(--rule);
+    border-color: var(--rule);
+    color: var(--ink-soft);
+    cursor: default;
+  }
+
+  button:focus-visible {
+    outline: 2px solid var(--sky);
+    outline-offset: 2px;
+  }
+
+  .status {
+    margin-top: 16px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.82rem;
+    color: var(--ink-soft);
+    min-height: 1.2em;
+  }
+
+  .status.error { color: var(--error); }
+
+  .result {
+    display: none;
+    margin-top: 8px;
+    border-top: 1px solid var(--rule);
+    padding-top: 28px;
+  }
+
+  .result.visible { display: block; }
+
+  .result h2 {
+    font-family: 'Spectral', serif;
+    font-weight: 600;
+    font-size: 1.6rem;
+    margin: 0 0 20px;
+  }
+
+  .legend {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    row-gap: 10px;
+    column-gap: 24px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88rem;
+    border-top: 1px solid var(--rule);
+    border-bottom: 1px solid var(--rule);
+    padding: 18px 0;
+    margin: 20px 0 0;
+  }
+
+  .legend dt {
+    color: var(--ink-soft);
+  }
+
+  .legend dd {
+    margin: 0;
+    color: var(--ink);
+    text-align: right;
+  }
+
+  .desc-toggle {
+    margin-top: 20px;
+  }
+
+  .desc-toggle summary {
+    cursor: pointer;
+    font-size: 0.9rem;
+    color: var(--sky);
+    user-select: none;
+  }
+
+  .desc-toggle summary:focus-visible {
+    outline: 2px solid var(--sky);
+    outline-offset: 2px;
+  }
+
+  .desc-toggle .desc {
+    margin: 12px 0 0;
+    color: var(--ink-soft);
+    font-size: 0.94rem;
+    line-height: 1.55;
+  }
+
+  .download-btn {
+    width: 100%;
+    background: var(--path);
+    border-color: var(--path);
+    padding: 14px;
+    font-size: 1rem;
+  }
+
+  .download-btn:hover { background: #6f4e33; }
+
+  .section-heading {
+    font-family: 'Spectral', serif;
+    font-weight: 600;
+    font-size: 1.3rem;
+    margin: 0 0 18px;
+  }
+
+  .steps {
+    margin: 0;
+    padding-left: 1.3em;
+    color: var(--ink-soft);
+    font-size: 0.95rem;
+    line-height: 1.8;
+  }
+
+  .faq h3 {
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-weight: 600;
+    font-size: 1rem;
+    margin: 20px 0 6px;
+  }
+
+  .faq h3:first-child { margin-top: 0; }
+
+  .faq p {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 0.94rem;
+    line-height: 1.55;
+  }
+</style>
+</head>
+<body>
+<main>
+
+  <header>
+    <svg class="contours" viewBox="0 0 620 180" preserveAspectRatio="none">
+      <path d="M -20 140 Q 120 90 260 130 T 640 110" fill="none" stroke="#38523e" stroke-width="1.5"/>
+      <path d="M -20 155 Q 140 115 280 150 T 640 130" fill="none" stroke="#38523e" stroke-width="1.5"/>
+      <path d="M -20 170 Q 160 140 300 165 T 640 150" fill="none" stroke="#38523e" stroke-width="1.5"/>
+      <path d="M -20 30 Q 100 60 240 25 T 640 45" fill="none" stroke="#8a6240" stroke-width="1.5"/>
+      <path d="M -20 15 Q 110 45 250 8 T 640 28" fill="none" stroke="#8a6240" stroke-width="1.5"/>
+    </svg>
+    <div class="header-content">
+      <h1>Trail to GPX</h1>
+      <p>OS Maps charges a subscription to export routes as GPX. This tool doesn't. Paste a shared OS Maps route link below and download the GPX file for free.</p>
+    </div>
+  </header>
+
+  <section class="card">
+    <label for="link-input">OS Maps route link</label>
+    <div class="input-row">
+      <input type="text" id="link-input" placeholder="https://explore.osmaps.com/route/..." autocomplete="off" spellcheck="false">
+      <button id="convert-btn">Convert</button>
+    </div>
+    <p class="status" id="status"></p>
+  </section>
+
+  <section class="result" id="result">
+    <h2 id="route-name"></h2>
+    <button class="download-btn" id="download-btn">Download GPX</button>
+    <dl class="legend" id="route-legend"></dl>
+    <details class="desc-toggle" id="desc-toggle">
+      <summary>Route description</summary>
+      <p class="desc" id="route-desc"></p>
+    </details>
+  </section>
+
+  <section class="card">
+    <h2 class="section-heading">How it works</h2>
+    <ol class="steps">
+      <li>Open your route on OS Maps and press share to copy its page link.</li>
+      <li>Paste the link above and press Convert.</li>
+      <li>Download the GPX file and load it into your GPS device or mapping app.</li>
+    </ol>
+  </section>
+
+  <section class="card">
+    <h2 class="section-heading">Questions</h2>
+    <div class="faq">
+      <h3>Is OS Maps GPX export free?</h3>
+      <p>No — OS Maps requires a paid subscription to export routes as GPX files. This tool provides a free alternative: paste any shared OS Maps route link and download the GPX file directly, with no subscription or payment required.</p>
+      <h3>What is a GPX file?</h3>
+      <p>GPX (GPS Exchange Format) is a standard file format for storing GPS tracks, routes and waypoints. Most GPS devices, hiking apps and mapping software — including Garmin, Komoot, OsmAnd and Strava — can import GPX files.</p>
+      <h3>Where do I find an OS Maps route link?</h3>
+      <p>Open the route on explore.osmaps.com and copy the page URL from your browser's address bar, or use the site's share option if viewing on the OS Maps app.</p>
+      <h3>Does this tool store my routes or data?</h3>
+      <p>No. The conversion happens in your browser session only; nothing is saved or logged by this tool.</p>
+    </div>
+  </section>
+
+</main>
+
+<script>
+  const PROXY_BASE = "https://throbbing-sun-cca6.not-py.workers.dev";
+
+  const linkInput = document.getElementById("link-input");
+  const convertBtn = document.getElementById("convert-btn");
+  const statusEl = document.getElementById("status");
+  const resultEl = document.getElementById("result");
+  const routeNameEl = document.getElementById("route-name");
+  const routeDescEl = document.getElementById("route-desc");
+  const descToggleEl = document.getElementById("desc-toggle");
+  const routeLegendEl = document.getElementById("route-legend");
+  const downloadBtn = document.getElementById("download-btn");
+
+  let currentGpx = null;
+  let currentFilename = "route.gpx";
+
+  function setStatus(message, isError = false) {
+    statusEl.textContent = message;
+    statusEl.classList.toggle("error", isError);
+  }
+
+  function extractRouteId(url) {
+    const match = url.match(/\/route\/(\d+)/);
+    return match ? match[1] : null;
+  }
+
+  function stripHtml(text) {
+    if (!text) return "";
+    return text.replace(/<[^>]+>/g, "").trim();
+  }
+
+  function escapeXml(value) {
+    return String(value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&apos;");
+  }
+
+  // Some proxy setups return the raw _next/data payload (pageProps.route.data),
+  // others may already unwrap it. Handle both shapes.
+  function extractRouteData(payload) {
+    if (payload?.pageProps?.route?.data) {
+      return payload.pageProps.route.data;
+    }
+    if (payload?.route?.data) {
+      return payload.route.data;
+    }
+    if (payload?.metadata && payload?.features) {
+      return payload;
+    }
+    throw new Error("Unrecognised response shape from proxy");
+  }
+
+  function buildGpx(routeData) {
+    const metadata = routeData.metadata || {};
+    const features = routeData.features || [];
+    const name = metadata.name || "Route";
+    const description = stripHtml(metadata.description);
+
+    let trkpts = "";
+    let pointCount = 0;
+
+    for (const feature of features) {
+      const geometry = feature.geometry || {};
+      if (geometry.type !== "Point") continue;
+
+      const [lon, lat] = geometry.coordinates;
+      const elevation = feature.properties?.elevation;
+
+      pointCount++;
+      trkpts += `      <trkpt lat="${lat}" lon="${lon}">\n`;
+      if (elevation !== undefined && elevation !== null) {
+        trkpts += `        <ele>${elevation}</ele>\n`;
+      }
+      trkpts += `      </trkpt>\n`;
+    }
+
+    const metaTime = metadata.modifiedAt
+      ? `    <time>${escapeXml(metadata.modifiedAt)}</time>\n`
+      : "";
+    const metaDesc = description
+      ? `    <desc>${escapeXml(description)}</desc>\n`
+      : "";
+
+    const gpx = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="${escapeXml(name)}" xmlns="http://www.topografix.com/GPX/1/1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd">
+  <metadata>
+    <name>${escapeXml(name)}</name>
+${metaDesc}${metaTime}  </metadata>
+  <trk>
+    <name>${escapeXml(name)}</name>
+    <trkseg>
+${trkpts}    </trkseg>
+  </trk>
+</gpx>
+`;
+
+    return { gpx, name, description, pointCount, characteristics: routeData.characteristics || {} };
+  }
+
+  function renderResult(built) {
+    routeNameEl.textContent = built.name;
+    routeDescEl.textContent = built.description || "";
+    descToggleEl.style.display = built.description ? "block" : "none";
+
+    const c = built.characteristics;
+    const legendItems = [];
+
+    if (typeof c.distance === "number") {
+      legendItems.push(["Distance", `${(c.distance / 1000).toFixed(1)} km`]);
+    }
+    if (typeof c.elevationAscent === "number") {
+      legendItems.push(["Ascent", `${Math.round(c.elevationAscent)} m`]);
+    }
+    if (typeof c.elevationDescent === "number") {
+      legendItems.push(["Descent", `${Math.round(c.elevationDescent)} m`]);
+    }
+    if (c.difficulty) {
+      legendItems.push(["Difficulty", c.difficulty.replace(/_/g, " ").toLowerCase()]);
+    }
+    legendItems.push(["Track points", built.pointCount]);
+
+    routeLegendEl.innerHTML = legendItems
+      .map(([label, value]) => `<dt>${escapeXml(label)}</dt><dd>${escapeXml(value)}</dd>`)
+      .join("");
+
+    resultEl.classList.add("visible");
+  }
+
+  async function handleConvert() {
+    const rawUrl = linkInput.value.trim();
+    if (!rawUrl) {
+      setStatus("Paste a route link first.", true);
+      return;
+    }
+
+    const routeId = extractRouteId(rawUrl);
+    if (!routeId) {
+      setStatus("Couldn't find a route ID in that link.", true);
+      return;
+    }
+
+    convertBtn.disabled = true;
+    resultEl.classList.remove("visible");
+    setStatus("Fetching route data…");
+
+    try {
+      const response = await fetch(`${PROXY_BASE}/route/${routeId}`);
+      if (!response.ok) {
+        throw new Error(`Proxy returned status ${response.status}`);
+      }
+
+      const payload = await response.json();
+      const routeData = extractRouteData(payload);
+      const built = buildGpx(routeData);
+
+      currentGpx = built.gpx;
+      const slugMatch = rawUrl.match(/\/route\/\d+\/([^/?]+)/);
+      currentFilename = `${slugMatch ? slugMatch[1] : "route-" + routeId}.gpx`;
+
+      renderResult(built);
+      setStatus(`Done — ${built.pointCount} track points loaded.`);
+    } catch (err) {
+      console.error(err);
+      setStatus(`Failed: ${err.message}`, true);
+    } finally {
+      convertBtn.disabled = false;
+    }
+  }
+
+  function handleDownload() {
+    if (!currentGpx) return;
+    const blob = new Blob([currentGpx], { type: "application/gpx+xml" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = currentFilename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  convertBtn.addEventListener("click", handleConvert);
+  downloadBtn.addEventListener("click", handleDownload);
+  linkInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") handleConvert();
+  });
+</script>
+
+</body>
+</html>

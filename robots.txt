@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://not-python.github.io/osmaps-gpx/sitemap.xml
