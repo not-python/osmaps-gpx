@@ -9,7 +9,6 @@
 <meta name="robots" content="index, follow">
 <link rel="canonical" href="https://not-python.github.io/osmaps-gpx/">
 
-<!-- Open Graph -->
 <meta property="og:type" content="website">
 <meta property="og:title" content="Free OS Maps GPX Download — Trail to GPX Converter">
 <meta property="og:description" content="OS Maps charges for GPX export. This tool doesn't. Paste a route link, get a free GPX file.">
@@ -18,7 +17,6 @@
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 
-<!-- Twitter -->
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Free OS Maps GPX Download — Trail to GPX Converter">
 <meta name="twitter:description" content="OS Maps charges for GPX export. This tool doesn't. Paste a route link, get a free GPX file.">
@@ -231,6 +229,71 @@
 
   .status.error { color: var(--error); }
 
+  .checkbox-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 18px;
+    font-size: 0.9rem;
+    color: var(--ink);
+    cursor: pointer;
+  }
+
+  .checkbox-row input[type="checkbox"] {
+    accent-color: var(--moor);
+    width: 16px;
+    height: 16px;
+    cursor: pointer;
+  }
+
+  .time-options {
+    display: none;
+    margin: 14px 0 0 24px;
+    padding-left: 16px;
+    border-left: 1px solid var(--rule);
+  }
+
+  .time-options.visible {
+    display: block;
+  }
+
+  .radio-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.88rem;
+    color: var(--ink-soft);
+    cursor: pointer;
+    margin-bottom: 10px;
+  }
+
+  .radio-row input[type="radio"] {
+    accent-color: var(--moor);
+    cursor: pointer;
+  }
+
+  .time-manual-inputs {
+    display: flex;
+    gap: 8px;
+    margin: 0 0 14px 24px;
+  }
+
+  .time-manual-inputs input[type="number"] {
+    width: 70px;
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-size: 0.9rem;
+    padding: 8px 10px;
+    border: 1px solid var(--rule);
+    background: var(--paper);
+    color: var(--ink);
+    border-radius: 2px;
+  }
+
+  .time-manual-inputs input[type="number"]:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
   .result {
     display: none;
     margin-top: 8px;
@@ -358,6 +421,27 @@
       <input type="text" id="link-input" placeholder="https://explore.osmaps.com/route/..." autocomplete="off" spellcheck="false">
       <button id="convert-btn">Convert</button>
     </div>
+
+    <label class="checkbox-row">
+      <input type="checkbox" id="time-checkbox">
+      Include time data in GPX
+    </label>
+
+    <div class="time-options" id="time-options">
+      <label class="radio-row">
+        <input type="radio" name="time-mode" value="manual" id="time-mode-manual" checked>
+        I know how long it took
+      </label>
+      <div class="time-manual-inputs" id="time-manual-inputs">
+        <input type="number" id="time-hours" min="0" placeholder="hrs" inputmode="numeric">
+        <input type="number" id="time-minutes" min="0" max="59" placeholder="mins" inputmode="numeric">
+      </div>
+      <label class="radio-row">
+        <input type="radio" name="time-mode" value="estimate" id="time-mode-estimate">
+        Estimate it for me
+      </label>
+    </div>
+
     <p class="status" id="status"></p>
   </section>
 
@@ -409,8 +493,50 @@
   const routeLegendEl = document.getElementById("route-legend");
   const downloadBtn = document.getElementById("download-btn");
 
+  const timeCheckbox = document.getElementById("time-checkbox");
+  const timeOptionsEl = document.getElementById("time-options");
+  const timeModeManual = document.getElementById("time-mode-manual");
+  const timeModeEstimate = document.getElementById("time-mode-estimate");
+  const timeHoursInput = document.getElementById("time-hours");
+  const timeMinutesInput = document.getElementById("time-minutes");
+
   let currentGpx = null;
   let currentFilename = "route.gpx";
+
+  timeCheckbox.addEventListener("change", () => {
+    timeOptionsEl.classList.toggle("visible", timeCheckbox.checked);
+  });
+
+  function updateManualInputsState() {
+    const manualSelected = timeModeManual.checked;
+    timeHoursInput.disabled = !manualSelected;
+    timeMinutesInput.disabled = !manualSelected;
+  }
+  timeModeManual.addEventListener("change", updateManualInputsState);
+  timeModeEstimate.addEventListener("change", updateManualInputsState);
+  updateManualInputsState();
+
+  function haversineMeters(lat1, lon1, lat2, lon2) {
+    const R = 6371000;
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function estimateDurationSeconds(distanceMeters, ascentMeters) {
+    const hours = distanceMeters / 5000 + (ascentMeters || 0) / 600;
+    return Math.max(hours, 0.1) * 3600;
+  }
+
+  function formatDuration(totalSeconds) {
+    const h = Math.floor(totalSeconds / 3600);
+    const m = Math.round((totalSeconds % 3600) / 60);
+    return h > 0 ? `${h}h ${m}m` : `${m}m`;
+  }
 
   function setStatus(message, isError = false) {
     statusEl.textContent = message;
@@ -436,8 +562,6 @@
       .replace(/'/g, "&apos;");
   }
 
-  // Some proxy setups return the raw _next/data payload (pageProps.route.data),
-  // others may already unwrap it. Handle both shapes.
   function extractRouteData(payload) {
     if (payload?.pageProps?.route?.data) {
       return payload.pageProps.route.data;
@@ -451,29 +575,57 @@
     throw new Error("Unrecognised response shape from proxy");
   }
 
-  function buildGpx(routeData) {
+  function buildGpx(routeData, timeOptions) {
     const metadata = routeData.metadata || {};
     const features = routeData.features || [];
     const name = metadata.name || "Route";
     const description = stripHtml(metadata.description);
 
-    let trkpts = "";
-    let pointCount = 0;
-
+    const points = [];
     for (const feature of features) {
       const geometry = feature.geometry || {};
       if (geometry.type !== "Point") continue;
-
       const [lon, lat] = geometry.coordinates;
-      const elevation = feature.properties?.elevation;
+      points.push({ lat, lon, elevation: feature.properties?.elevation });
+    }
 
-      pointCount++;
-      trkpts += `      <trkpt lat="${lat}" lon="${lon}">\n`;
-      if (elevation !== undefined && elevation !== null) {
-        trkpts += `        <ele>${elevation}</ele>\n`;
+    const cumulativeDistance = [0];
+    let totalDistance = 0;
+    for (let i = 1; i < points.length; i++) {
+      totalDistance += haversineMeters(
+        points[i - 1].lat, points[i - 1].lon,
+        points[i].lat, points[i].lon
+      );
+      cumulativeDistance.push(totalDistance);
+    }
+
+    let startTime = null;
+    let durationSeconds = null;
+    if (timeOptions?.includeTime) {
+      durationSeconds = timeOptions.mode === "manual"
+        ? timeOptions.manualSeconds
+        : estimateDurationSeconds(
+            routeData.characteristics?.distance ?? totalDistance,
+            routeData.characteristics?.elevationAscent ?? 0
+          );
+      startTime = new Date();
+    }
+
+    let trkpts = "";
+    points.forEach((p, i) => {
+      trkpts += `      <trkpt lat="${p.lat}" lon="${p.lon}">\n`;
+      if (p.elevation !== undefined && p.elevation !== null) {
+        trkpts += `        <ele>${p.elevation}</ele>\n`;
+      }
+      if (startTime) {
+        const fraction = totalDistance > 0
+          ? cumulativeDistance[i] / totalDistance
+          : (points.length > 1 ? i / (points.length - 1) : 0);
+        const pointTime = new Date(startTime.getTime() + fraction * durationSeconds * 1000);
+        trkpts += `        <time>${pointTime.toISOString()}</time>\n`;
       }
       trkpts += `      </trkpt>\n`;
-    }
+    });
 
     const metaTime = metadata.modifiedAt
       ? `    <time>${escapeXml(metadata.modifiedAt)}</time>\n`
@@ -495,7 +647,14 @@ ${trkpts}    </trkseg>
 </gpx>
 `;
 
-    return { gpx, name, description, pointCount, characteristics: routeData.characteristics || {} };
+    return {
+      gpx,
+      name,
+      description,
+      pointCount: points.length,
+      characteristics: routeData.characteristics || {},
+      durationSeconds,
+    };
   }
 
   function renderResult(built) {
@@ -517,6 +676,9 @@ ${trkpts}    </trkseg>
     }
     if (c.difficulty) {
       legendItems.push(["Difficulty", c.difficulty.replace(/_/g, " ").toLowerCase()]);
+    }
+    if (built.durationSeconds) {
+      legendItems.push(["Time", formatDuration(built.durationSeconds)]);
     }
     legendItems.push(["Track points", built.pointCount]);
 
@@ -540,6 +702,22 @@ ${trkpts}    </trkseg>
       return;
     }
 
+    let timeOptions = null;
+    if (timeCheckbox.checked) {
+      if (timeModeManual.checked) {
+        const hours = parseInt(timeHoursInput.value, 10) || 0;
+        const minutes = parseInt(timeMinutesInput.value, 10) || 0;
+        const manualSeconds = hours * 3600 + minutes * 60;
+        if (manualSeconds <= 0) {
+          setStatus("Enter a time greater than zero, or switch to estimate.", true);
+          return;
+        }
+        timeOptions = { includeTime: true, mode: "manual", manualSeconds };
+      } else {
+        timeOptions = { includeTime: true, mode: "estimate" };
+      }
+    }
+
     convertBtn.disabled = true;
     resultEl.classList.remove("visible");
     setStatus("Fetching route data…");
@@ -552,7 +730,7 @@ ${trkpts}    </trkseg>
 
       const payload = await response.json();
       const routeData = extractRouteData(payload);
-      const built = buildGpx(routeData);
+      const built = buildGpx(routeData, timeOptions);
 
       currentGpx = built.gpx;
       const slugMatch = rawUrl.match(/\/route\/\d+\/([^/?]+)/);
