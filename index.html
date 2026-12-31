@@ -1044,20 +1044,25 @@ ${trkpts}    </trkseg>
       const built = buildGpx(routeData, timeOptions);
 
       currentGpx = built.gpx;
-
-      const slugMatch = rawUrl.match(/\/route\/\d+\/([^/?]+)/);
-      currentFilename =
-        `${slugMatch ? slugMatch[1] : "route-" + routeId}.gpx`;
-
+      
+      const safeRouteName = (built.name || `route-${routeId}`)
+        .normalize("NFKC")
+        .replace(/[\\/:*?"<>|\u0000-\u001F]/g, "")
+        .replace(/\s+/g, " ")
+        .replace(/[. ]+$/g, "")
+        .trim();
+      
+      currentFilename = `${safeRouteName || `route-${routeId}`}.gpx`;
+      
       renderResult(built);
 
       if (built.elevationCount === built.pointCount) {
         setStatus(
-          `Done — ${built.pointCount} track points loaded; elevation interpolated from ${built.elevationSamplesUsed} OS Maps samples.`
+          `Done — ${built.pointCount} track points loaded`
         );
       } else {
         setStatus(
-          `Done — ${built.pointCount} track points loaded; ${built.elevationCount} have elevation. Check the route data.`,
+          `Done — ${built.pointCount} track points loaded`,
           true
         );
       }
