@@ -512,6 +512,7 @@
     timeHoursInput.disabled = !manualSelected;
     timeMinutesInput.disabled = !manualSelected;
   }
+
   timeModeManual.addEventListener("change", updateManualInputsState);
   timeModeEstimate.addEventListener("change", updateManualInputsState);
   updateManualInputsState();
@@ -523,7 +524,8 @@
     const dLon = toRad(lon2 - lon1);
     const a =
       Math.sin(dLat / 2) ** 2 +
-      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+      Math.sin(dLon / 2) ** 2;
     return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }
 
@@ -544,8 +546,19 @@
   }
 
   function extractRouteId(url) {
-    const match = url.match(/\/route\/(\d+)/);
-    return match ? match[1] : null;
+    try {
+      const parsed = new URL(url);
+      if (
+        parsed.hostname !== "explore.osmaps.com" &&
+        parsed.hostname !== "www.explore.osmaps.com"
+      ) {
+        return null;
+      }
+      const match = parsed.pathname.match(/^\/route\/(\d+)(?:\/|$)/);
+      return match ? match[1] : null;
+    } catch {
+      return null;
+    }
   }
 
   function stripHtml(text) {
@@ -575,49 +588,285 @@
     throw new Error("Unrecognised response shape from proxy");
   }
 
-  function buildGpx(routeData, timeOptions) {
-    const metadata = routeData.metadata || {};
-    const features = routeData.features || [];
-    const name = metadata.name || "Route";
-    const description = stripHtml(metadata.description);
+  function getElevation(feature) {
+    const properties = feature?.properties || {};
+    const coordinates = feature?.geometry?.coordinates;
 
-    const points = [];
+    const candidates = [
+      properties.elevation,
+      properties.ele,
+      properties.altitude,
+      Array.isArray(coordinates) && coordinates.length > 2
+        ? coordinates[2]
+        : undefined
+    ];
+
+    for (const value of candidates) {
+      const number = Number(value);
+      if (value !== null && value !== undefined && value !== "" &&
+          Number.isFinite(number)) {
+        return number;
+      }
+    }
+    return null;
+  }
+
+  function getRouteGeometry(features) {
+    const lineStrings = [];
 
     for (const feature of features) {
-      const geometry = feature.geometry || {};
-    
-      if (geometry.type === "Point") {
-        const [lon, lat] = geometry.coordinates;
-        points.push({
-          lat,
-          lon,
-          elevation: feature.properties?.elevation
-        });
-      }
-    
-      else if (geometry.type === "LineString") {
-        for (const [lon, lat] of geometry.coordinates) {
-          points.push({
-            lat,
-            lon,
-            elevation: undefined
-          });
-        }
+      const geometry = feature?.geometry;
+      if (!geometry) continue;
+
+      if (geometry.type === "LineString" &&
+          Array.isArray(geometry.coordinates)) {
+        lineStrings.push(geometry.coordinates);
+      } else if (geometry.type === "MultiLineString" &&
+                 Array.isArray(geometry.coordinates)) {
+        lineStrings.push(...geometry.coordinates);
       }
     }
 
-    const cumulativeDistance = [0];
-    let totalDistance = 0;
+    const coordinates = [];
+    for (const line of lineStrings) {
+      const valid = line.filter(coord =>
+        Array.isArray(coord) &&
+        Number.isFinite(Number(coord[0])) &&
+        Number.isFinite(Number(coord[1]))
+      );
+
+      if (!valid.length) continue;
+
+      if (coordinates.length) {
+        const previous = coordinates[coordinates.length - 1];
+        const first = valid[0];
+        if (
+          Math.abs(previous[0] - first[0]) < 1e-9 &&
+          Math.abs(previous[1] - first[1]) < 1e-9
+        ) {
+          coordinates.push(...valid.slice(1));
+        } else {
+          coordinates.push(...valid);
+        }
+      } else {
+        coordinates.push(...valid);
+      }
+    }
+
+    return coordinates.map(coord => ({
+      lon: Number(coord[0]),
+      lat: Number(coord[1])
+    }));
+  }
+
+  function buildCumulativeDistances(points) {
+    const cumulative = [0];
+
     for (let i = 1; i < points.length; i++) {
-      totalDistance += haversineMeters(
+      const distance = haversineMeters(
         points[i - 1].lat, points[i - 1].lon,
         points[i].lat, points[i].lon
       );
-      cumulativeDistance.push(totalDistance);
+      cumulative.push(cumulative[i - 1] + distance);
     }
+
+    return cumulative;
+  }
+
+  function projectSampleOntoRoute(sample, points, cumulative) {
+    let best = null;
+
+    const latScale = 111320;
+    const lonScale = 111320 * Math.cos(sample.lat * Math.PI / 180);
+
+    for (let i = 0; i < points.length - 1; i++) {
+      const a = points[i];
+      const b = points[i + 1];
+
+      const ax = (a.lon - sample.lon) * lonScale;
+      const ay = (a.lat - sample.lat) * latScale;
+      const bx = (b.lon - sample.lon) * lonScale;
+      const by = (b.lat - sample.lat) * latScale;
+
+      const dx = bx - ax;
+      const dy = by - ay;
+      const lengthSquared = dx * dx + dy * dy;
+
+      let t = lengthSquared > 0
+        ? -(ax * dx + ay * dy) / lengthSquared
+        : 0;
+
+      t = Math.max(0, Math.min(1, t));
+
+      const projectedLon = a.lon + t * (b.lon - a.lon);
+      const projectedLat = a.lat + t * (b.lat - a.lat);
+      const distanceFromSample = haversineMeters(
+        sample.lat, sample.lon, projectedLat, projectedLon
+      );
+
+      const segmentLength = cumulative[i + 1] - cumulative[i];
+      const distanceAlongRoute = cumulative[i] + t * segmentLength;
+
+      if (!best || distanceFromSample < best.distanceFromSample) {
+        best = { distanceFromSample, distanceAlongRoute };
+      }
+    }
+
+    return best;
+  }
+
+  function interpolateElevations(points, cumulative, elevationSamples) {
+    if (!elevationSamples.length || !points.length) {
+      return { matched: 0, unmatched: 0, samplesUsed: 0 };
+    }
+
+    const projectedSamples = [];
+    let unmatched = 0;
+
+    for (const sample of elevationSamples) {
+      const projection = projectSampleOntoRoute(
+        sample, points, cumulative
+      );
+
+      if (!projection || projection.distanceFromSample > 100) {
+        unmatched++;
+        continue;
+      }
+
+      projectedSamples.push({
+        distance: projection.distanceAlongRoute,
+        elevation: sample.elevation
+      });
+    }
+
+    projectedSamples.sort((a, b) => a.distance - b.distance);
+
+    const samples = [];
+    for (const sample of projectedSamples) {
+      const previous = samples[samples.length - 1];
+
+      if (previous && Math.abs(previous.distance - sample.distance) < 1) {
+        previous.elevation =
+          (previous.elevation * previous.count + sample.elevation) /
+          (previous.count + 1);
+        previous.count++;
+      } else {
+        samples.push({
+          distance: sample.distance,
+          elevation: sample.elevation,
+          count: 1
+        });
+      }
+    }
+
+    if (!samples.length) {
+      return {
+        matched: 0,
+        unmatched,
+        samplesUsed: 0
+      };
+    }
+
+    let sampleIndex = 0;
+
+    for (let i = 0; i < points.length; i++) {
+      const distance = cumulative[i];
+
+      while (
+        sampleIndex < samples.length - 2 &&
+        samples[sampleIndex + 1].distance < distance
+      ) {
+        sampleIndex++;
+      }
+
+      if (samples.length === 1 ||
+          distance <= samples[0].distance) {
+        points[i].elevation = samples[0].elevation;
+      } else if (distance >= samples[samples.length - 1].distance) {
+        points[i].elevation = samples[samples.length - 1].elevation;
+      } else {
+        const left = samples[sampleIndex];
+        const right = samples[sampleIndex + 1];
+        const span = right.distance - left.distance;
+        const fraction = span > 0
+          ? (distance - left.distance) / span
+          : 0;
+
+        points[i].elevation =
+          left.elevation +
+          fraction * (right.elevation - left.elevation);
+      }
+    }
+
+    return {
+      matched: projectedSamples.length,
+      unmatched,
+      samplesUsed: samples.length
+    };
+  }
+
+  function buildGpx(routeData, timeOptions) {
+    const metadata = routeData.metadata || {};
+    const features = Array.isArray(routeData.features)
+      ? routeData.features
+      : [];
+    const name = metadata.name || "Route";
+    const description = stripHtml(metadata.description);
+
+    let points = getRouteGeometry(features);
+
+    if (!points.length) {
+      points = features
+        .filter(feature => feature?.geometry?.type === "Point")
+        .map(feature => {
+          const [lon, lat] = feature.geometry.coordinates || [];
+          return {
+            lon: Number(lon),
+            lat: Number(lat),
+            elevation: getElevation(feature)
+          };
+        })
+        .filter(point =>
+          Number.isFinite(point.lat) && Number.isFinite(point.lon)
+        );
+    }
+
+    if (points.length < 2) {
+      throw new Error("The route did not contain enough track coordinates");
+    }
+
+    const cumulativeDistance = buildCumulativeDistances(points);
+    const totalDistance = cumulativeDistance[cumulativeDistance.length - 1];
+
+    const elevationSamples = features
+      .filter(feature => feature?.geometry?.type === "Point")
+      .map(feature => {
+        const coordinates = feature.geometry.coordinates || [];
+        const elevation = getElevation(feature);
+
+        if (
+          elevation === null ||
+          !Number.isFinite(Number(coordinates[0])) ||
+          !Number.isFinite(Number(coordinates[1]))
+        ) {
+          return null;
+        }
+
+        return {
+          lon: Number(coordinates[0]),
+          lat: Number(coordinates[1]),
+          elevation
+        };
+      })
+      .filter(Boolean);
+
+    const elevationInfo = interpolateElevations(
+      points, cumulativeDistance, elevationSamples
+    );
 
     let startTime = null;
     let durationSeconds = null;
+
     if (timeOptions?.includeTime) {
       durationSeconds = timeOptions.mode === "manual"
         ? timeOptions.manualSeconds
@@ -629,24 +878,33 @@
     }
 
     let trkpts = "";
-    points.forEach((p, i) => {
-      trkpts += `      <trkpt lat="${p.lat}" lon="${p.lon}">\n`;
-      if (p.elevation !== undefined && p.elevation !== null) {
-        trkpts += `        <ele>${p.elevation}</ele>\n`;
+
+    points.forEach((point, i) => {
+      trkpts += `      <trkpt lat="${point.lat}" lon="${point.lon}">\n`;
+
+      if (Number.isFinite(point.elevation)) {
+        trkpts += `        <ele>${point.elevation.toFixed(1)}</ele>\n`;
       }
+
       if (startTime) {
         const fraction = totalDistance > 0
           ? cumulativeDistance[i] / totalDistance
-          : (points.length > 1 ? i / (points.length - 1) : 0);
-        const pointTime = new Date(startTime.getTime() + fraction * durationSeconds * 1000);
+          : i / (points.length - 1);
+
+        const pointTime = new Date(
+          startTime.getTime() + fraction * durationSeconds * 1000
+        );
+
         trkpts += `        <time>${pointTime.toISOString()}</time>\n`;
       }
+
       trkpts += `      </trkpt>\n`;
     });
 
     const metaTime = metadata.modifiedAt
       ? `    <time>${escapeXml(metadata.modifiedAt)}</time>\n`
       : "";
+
     const metaDesc = description
       ? `    <desc>${escapeXml(description)}</desc>\n`
       : "";
@@ -669,8 +927,13 @@ ${trkpts}    </trkseg>
       name,
       description,
       pointCount: points.length,
+      elevationCount: points.filter(point =>
+        Number.isFinite(point.elevation)
+      ).length,
+      elevationSamplesUsed: elevationInfo.samplesUsed,
+      elevationSamplesUnmatched: elevationInfo.unmatched,
       characteristics: routeData.characteristics || {},
-      durationSeconds,
+      durationSeconds
     };
   }
 
@@ -692,15 +955,29 @@ ${trkpts}    </trkseg>
       legendItems.push(["Descent", `${Math.round(c.elevationDescent)} m`]);
     }
     if (c.difficulty) {
-      legendItems.push(["Difficulty", c.difficulty.replace(/_/g, " ").toLowerCase()]);
+      legendItems.push([
+        "Difficulty",
+        c.difficulty.replace(/_/g, " ").toLowerCase()
+      ]);
     }
     if (built.durationSeconds) {
       legendItems.push(["Time", formatDuration(built.durationSeconds)]);
     }
+
     legendItems.push(["Track points", built.pointCount]);
+    legendItems.push([
+      "Points with elevation",
+      `${built.elevationCount} / ${built.pointCount}`
+    ]);
+    legendItems.push([
+      "Elevation samples matched",
+      built.elevationSamplesUsed
+    ]);
 
     routeLegendEl.innerHTML = legendItems
-      .map(([label, value]) => `<dt>${escapeXml(label)}</dt><dd>${escapeXml(value)}</dd>`)
+      .map(([label, value]) =>
+        `<dt>${escapeXml(label)}</dt><dd>${escapeXml(value)}</dd>`
+      )
       .join("");
 
     resultEl.classList.add("visible");
@@ -708,39 +985,56 @@ ${trkpts}    </trkseg>
 
   async function handleConvert() {
     const rawUrl = linkInput.value.trim();
+
     if (!rawUrl) {
       setStatus("Paste a route link first.", true);
       return;
     }
 
     const routeId = extractRouteId(rawUrl);
+
     if (!routeId) {
-      setStatus("Couldn't find a route ID in that link.", true);
+      setStatus("Enter a valid OS Maps route link.", true);
       return;
     }
 
     let timeOptions = null;
+
     if (timeCheckbox.checked) {
       if (timeModeManual.checked) {
         const hours = parseInt(timeHoursInput.value, 10) || 0;
         const minutes = parseInt(timeMinutesInput.value, 10) || 0;
         const manualSeconds = hours * 3600 + minutes * 60;
+
         if (manualSeconds <= 0) {
-          setStatus("Enter a time greater than zero, or switch to estimate.", true);
+          setStatus(
+            "Enter a time greater than zero, or switch to estimate.",
+            true
+          );
           return;
         }
-        timeOptions = { includeTime: true, mode: "manual", manualSeconds };
+
+        timeOptions = {
+          includeTime: true,
+          mode: "manual",
+          manualSeconds
+        };
       } else {
-        timeOptions = { includeTime: true, mode: "estimate" };
+        timeOptions = {
+          includeTime: true,
+          mode: "estimate"
+        };
       }
     }
 
     convertBtn.disabled = true;
     resultEl.classList.remove("visible");
+    currentGpx = null;
     setStatus("Fetching route data…");
 
     try {
       const response = await fetch(`${PROXY_BASE}/route/${routeId}`);
+
       if (!response.ok) {
         throw new Error(`Proxy returned status ${response.status}`);
       }
@@ -750,11 +1044,23 @@ ${trkpts}    </trkseg>
       const built = buildGpx(routeData, timeOptions);
 
       currentGpx = built.gpx;
+
       const slugMatch = rawUrl.match(/\/route\/\d+\/([^/?]+)/);
-      currentFilename = `${slugMatch ? slugMatch[1] : "route-" + routeId}.gpx`;
+      currentFilename =
+        `${slugMatch ? slugMatch[1] : "route-" + routeId}.gpx`;
 
       renderResult(built);
-      setStatus(`Done — ${built.pointCount} track points loaded.`);
+
+      if (built.elevationCount === built.pointCount) {
+        setStatus(
+          `Done — ${built.pointCount} track points loaded; elevation interpolated from ${built.elevationSamplesUsed} OS Maps samples.`
+        );
+      } else {
+        setStatus(
+          `Done — ${built.pointCount} track points loaded; ${built.elevationCount} have elevation. Check the route data.`,
+          true
+        );
+      }
     } catch (err) {
       console.error(err);
       setStatus(`Failed: ${err.message}`, true);
@@ -765,21 +1071,28 @@ ${trkpts}    </trkseg>
 
   function handleDownload() {
     if (!currentGpx) return;
-    const blob = new Blob([currentGpx], { type: "application/gpx+xml" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = currentFilename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+
+    const blob = new Blob([currentGpx], {
+      type: "application/gpx+xml"
+    });
+
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+
+    anchor.href = objectUrl;
+    anchor.download = currentFilename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
   }
 
   convertBtn.addEventListener("click", handleConvert);
   downloadBtn.addEventListener("click", handleDownload);
-  linkInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") handleConvert();
+
+  linkInput.addEventListener("keydown", event => {
+    if (event.key === "Enter") handleConvert();
   });
 </script>
 
