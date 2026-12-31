@@ -582,11 +582,28 @@
     const description = stripHtml(metadata.description);
 
     const points = [];
+
     for (const feature of features) {
       const geometry = feature.geometry || {};
-      if (geometry.type !== "Point") continue;
-      const [lon, lat] = geometry.coordinates;
-      points.push({ lat, lon, elevation: feature.properties?.elevation });
+    
+      if (geometry.type === "Point") {
+        const [lon, lat] = geometry.coordinates;
+        points.push({
+          lat,
+          lon,
+          elevation: feature.properties?.elevation
+        });
+      }
+    
+      else if (geometry.type === "LineString") {
+        for (const [lon, lat] of geometry.coordinates) {
+          points.push({
+            lat,
+            lon,
+            elevation: undefined
+          });
+        }
+      }
     }
 
     const cumulativeDistance = [0];
