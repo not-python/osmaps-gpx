@@ -396,6 +396,19 @@
     font-size: 0.94rem;
     line-height: 1.55;
   }
+
+  .route-thumb {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 8 / 3;
+    object-fit: cover;
+    margin: 0 0 16px;
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+  }
+
+  .route-thumb[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -447,6 +460,7 @@
 
   <section class="result" id="result">
     <h2 id="route-name"></h2>
+    <img id="route-thumb" class="route-thumb" alt="" width="800" height="300" hidden>
     <button class="download-btn" id="download-btn">Download GPX</button>
     <dl class="legend" id="route-legend"></dl>
     <details class="desc-toggle" id="desc-toggle">
@@ -1055,6 +1069,15 @@ ${trkpts}    </trkseg>
       currentFilename = `${safeRouteName || `route-${routeId}`}.gpx`;
       
       renderResult(built);
+
+      const thumb = document.getElementById("route-thumb");
+      const src = payload.pageProps?.thumbnail || payload.pageProps?.image?.url;
+
+      thumb.hidden = !src;
+      thumb.onerror = () => { thumb.hidden = true; };
+      thumb.alt = `Map of ${built.name}`;
+      if (src) thumb.src = src;
+      else thumb.removeAttribute("src");
 
       if (built.elevationCount === built.pointCount) {
         setStatus(
